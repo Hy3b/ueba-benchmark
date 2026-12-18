@@ -1,7 +1,0 @@
-﻿level,model,spearman,top_overlap
-feature,IF,0.989,1.0
-feature,LOF,0.964,0.933
-feature,OCSVM,0.934,1.0
-group,IF,0.984,1.0
-group,LOF,0.984,1.0
-group,OCSVM,0.968,1.0

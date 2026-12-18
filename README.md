@@ -1,6 +1,6 @@
 # UEBA Benchmark: Windows Security Event Log (4624 / 4625)
 
-Khung xử lý dữ liệu và đánh giá mô hình phát hiện bất thường hành vi người dùng (UEBA) trên **30 ngày (`day-01` → `day-30`)** log đăng nhập Windows (`EventID 4624` thành công và `EventID 4625` thất bại) từ bộ dữ liệu LANL: **lấy dữ liệu LANL → chuyển interim → làm sạch → trích xuất đặc trưng → chia tập theo thời gian & chạy thử 1 mô hình mặc định (`isolation_forest`)**.
+Khung xử lý dữ liệu và đánh giá mô hình phát hiện bất thường hành vi người dùng (UEBA) trên **30 ngày (`day-01` → `day-30`)** log đăng nhập Windows (`EventID 4624` thành công và `EventID 4625` thất bại) từ bộ dữ liệu LANL: **lấy dữ liệu LANL → chuyển interim → làm sạch → trích xuất 41 đặc trưng → chia tập theo thời gian (`train 1–21 / test 22–30`) & chạy thử 1 mô hình mặc định (`isolation_forest`)**.
 
 ## 1. Cấu trúc thư mục
 
@@ -9,7 +9,7 @@ ueba-benchmark/
 ├── main.py                 # Điều phối pipeline theo từng stage hoặc chạy trọn gói (--stage all)
 ├── requirements.txt        # Thư viện Python cho pip
 ├── pyproject.toml          # Khai báo package src (pip install -e .)
-├── configs/                # Cấu hình phạm vi 30 ngày, schema 41 đặc trưng, tham số mô hình, ngưỡng baseline
+├── configs/                # 4 file cấu hình: system_config.yaml, feature_schema.yaml, model_params.yaml, baselines.yaml
 ├── data/                   # Không nằm trong Git
 │   ├── raw/                # Log gốc LANL (wls_day-01.bz2 -> wls_day-30.bz2)
 │   ├── interim/            # Log 4624/4625 tách theo ngày (.parquet, 21 cột, tối đa 30 ngày)
@@ -20,12 +20,12 @@ ueba-benchmark/
 │   ├── data/               # raw -> interim (raw_to_interim.py), kiểm tra (validate_interim.py), làm sạch (cleaner.py)
 │   ├── features/           # Trích xuất 41 đặc trưng hành vi & lịch sử 7 ngày (Polars), tiền xử lý
 │   ├── models/             # Isolation Forest (mặc định), LOF, One-Class SVM trên giao diện PyOD
-│   ├── baselines/          # z-score, luật ngưỡng, ngẫu nhiên (chỉ chạy khi gọi --stage baselines)
-│   └── evaluation/         # Chia train/test theo thời gian, chỉ số đánh giá label-free & label-aware
-├── scripts/                # Script bổ trợ (chuyển đổi raw, kiểm tra interim, chẩn đoán, biểu đồ...)
+│   ├── baselines/          # z-score, luật ECDF, ngẫu nhiên (chỉ chạy khi gọi --stage baselines)
+│   └── evaluation/         # Chia train/test theo thời gian, chỉ số đánh giá, biểu đồ & manifest
+├── scripts/                # Script bổ trợ (chuyển đổi raw, kiểm tra interim, chẩn đoán, biểu đồ)
 ├── experiments/            # Kết quả đánh giá, bảng điểm và mô hình đã lưu
-├── docs/                   # Tài liệu kỹ thuật và từ điển dữ liệu
-├── reports/                # Báo cáo theo tuần
+├── docs/                   # Tài liệu kỹ thuật cốt lõi (từ điển dữ liệu, đặc trưng, pipeline)
+├── notebooks/              # Notebook khảo sát dữ liệu LANL
 └── tests/                  # Kiểm thử pytest
 ```
 
@@ -52,7 +52,7 @@ python scripts/validate_interim.py --mode fast
 ## 3. Cài đặt môi trường
 
 ```bash
-git clone https://github.com/lamvu0607-creator/ueba-benchmark.git
+git clone https://github.com/Hy3b/ueba-benchmark.git
 cd ueba-benchmark
 ```
 
@@ -108,7 +108,7 @@ python main.py --stage all
    - Loại bỏ dòng có `UserName` rỗng / null.
    - Chuẩn hoá `DomainName` về lowercase và điền `"Unknown"` cho `DomainName`, `LogonID`, `Source` bị khuyết.
    - Điền khuyết `LogonTypeDescription` theo bảng ánh xạ chuẩn Microsoft từ `LogonType`.
-   - Loại bỏ bản ghi trùng lặp hoàn toàn (lưu ý: bước hiệu chỉnh DST `-3600s` chỉ áp dụng từ ngày 42 trở đi nên trong phạm vi 30 ngày không kích hoạt).
+   - Loại bỏ bản ghi trùng lặp hoàn toàn (bước hiệu chỉnh DST `-3600s` chỉ áp dụng từ ngày 42 trở đi nên trong phạm vi 30 ngày không kích hoạt).
 3. **Trích xuất đặc trưng (`features`):** đọc từ `data/cleaned/`, tổng hợp ma trận `Tài khoản × Ngày` gồm **41 đặc trưng** (`configs/feature_schema.yaml`) và chuẩn hoá ra `data/processed/feature_matrix_processed.parquet`.
 4. **Đánh giá & chạy thử 1 model (`benchmark`):** tự động chia `train` / `test` theo ranh giới ngày với tỷ lệ mặc định 70% / 30% (`evaluation.split_day: null`, `test_split_ratio: 0.30` — trên bộ chuẩn 30 ngày tương ứng **train ngày 1–21, test ngày 22–30**; vẫn tự thích ứng nếu chạy ít ngày hơn như 5 ngày), huấn luyện và chấm điểm mô hình mặc định **`isolation_forest`** theo phân khúc `Machine` và `User`.
 
@@ -142,3 +142,13 @@ Các tuỳ chọn hữu ích khác:
 - Bỏ qua bước làm sạch và đọc thẳng `data/interim/`: thêm `--interim-only` ở stage `features`
 - Chạy thêm các baseline so sánh (z-score, luật ECDF, ngẫu nhiên): `python main.py --stage baselines`
 - Vẽ biểu đồ từ kết quả đã lưu: `python main.py --stage plots`
+
+## 5. Tài liệu kỹ thuật (`docs/`)
+
+| Tài liệu | Nội dung chính |
+|---|---|
+| [docs/project_structure.md](docs/project_structure.md) | Kiến trúc thư mục và luồng dữ liệu 30 ngày của dự án |
+| [docs/data_dictionary.md](docs/data_dictionary.md) | Từ điển 21 trường dữ liệu LANL Windows Event Logs (`4624`/`4625`) |
+| [docs/feature_dictionary.md](docs/feature_dictionary.md) | Từ điển 41 đặc trưng cốt lõi tài khoản × ngày (schema `v4.1`) |
+| [docs/pipeline_cleaning_and_processing.md](docs/pipeline_cleaning_and_processing.md) | Tài liệu triển khai pipeline làm sạch (`cleaner.py`), trích xuất đặc trưng & đánh giá |
+| [docs/feature_engineering/feature_correlation_review.md](docs/feature_engineering/feature_correlation_review.md) | Phân tích tương quan đặc trưng (kèm biểu đồ tại [figures/](docs/feature_engineering/figures/) & bảng tại [tables/](docs/feature_engineering/tables/)) |

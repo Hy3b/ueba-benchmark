@@ -62,8 +62,6 @@ data/features/*
 !data/features/**/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
-# Đầu ra demo (scripts/demo_score_day.py) — tái tạo được
-experiments/demo/
 
 # Archives & Large Binaries
 *.zip
@@ -79,22 +77,12 @@ experiments/figures/*
 !experiments/figures/.gitkeep
 experiments/logs/*
 !experiments/logs/.gitkeep
-!experiments/logs/experiment_log.csv
 experiments/results/*
 !experiments/results/.gitkeep
-!experiments/results/benchmark_summary.csv
-!experiments/results/anomaly_scores.parquet
-!experiments/results/model_topk_overlap.csv
-!experiments/results/model_stability.csv
-!experiments/results/split_info.json
-!experiments/results/run_manifest.json
 # Scratch / temporary scripts
 .tmp_*
 *.tmp
 .lof_shape.txt
-# Tuần 5: điểm từng dòng (~43 MB, sinh lại bằng scenario_analysis.py) và ma trận thí nghiệm cửa sổ
-experiments/analysis/scenario/scores.parquet
-data/window_ablation/
 
 # Môi trường Python đính kèm (giải nén trong repo)
 ueba-env/

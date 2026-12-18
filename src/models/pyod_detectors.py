@@ -24,7 +24,10 @@ import logging
 import os
 from typing import Any, Dict, Optional, Union
 
-import hnswlib
+try:
+    import hnswlib
+except ImportError:  # pragma: no cover
+    hnswlib = None
 import numpy as np
 from pyod.models.base import BaseDetector
 from sklearn.kernel_approximation import Nystroem
@@ -122,6 +125,10 @@ class HNSWLOF(BaseDetector):
         self.random_state = random_state
 
     def fit(self, X: np.ndarray, y: Any = None) -> "HNSWLOF":
+        if hnswlib is None:
+            raise ImportError(
+                "local_outlier_factor (HNSWLOF) requires 'hnswlib' (on Windows: `pip install chroma-hnswlib`)."
+            )
         X = check_array(X).astype(np.float32, copy=False)
         self._set_n_classes(y)
         if float(self.min_k_distance) < 0:

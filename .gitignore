@@ -62,8 +62,6 @@ data/features/*
 !data/features/**/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
-# Run tiêm (configs/injection.yaml: common.runs_dir) — log đè ~200 MB/ngày, tái tạo được từ config + seed
-data/injection_runs/
 # Đầu ra demo (scripts/demo_score_day.py) — tái tạo được
 experiments/demo/
 
@@ -94,8 +92,6 @@ experiments/results/*
 .tmp_*
 *.tmp
 .lof_shape.txt
-# Kết quả benchmark trên run tiêm (paths.injection_results_dir): commit results/ + labels/run_config, bỏ mô hình .joblib
-experiments/injection_runs/*/models/
 # Tuần 5: điểm từng dòng (~43 MB, sinh lại bằng scenario_analysis.py) và ma trận thí nghiệm cửa sổ
 experiments/analysis/scenario/scores.parquet
 data/window_ablation/

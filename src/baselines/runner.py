@@ -41,22 +41,21 @@ def load_baselines_config(path: Path | str = "configs/baselines.yaml") -> Dict[s
 def load_or_compute_event_stats(
     rules_cfg: Dict[str, Any], days: List[int], train_last_day: int, cache_path: Optional[Path]
 ) -> tuple[pl.DataFrame, Dict[str, Any]]:
-    """Đọc cache R2/R4/R6 nếu có (chỉ khi KHÔNG dùng log đã tiêm), ngược lại tính từ log và ghi cache."""
+    """Đọc cache R2/R4/R6 nếu có, ngược lại tính từ log và ghi cache."""
     meta_path = cache_path.with_suffix(".json") if cache_path else None
     if cache_path and cache_path.is_file() and meta_path and meta_path.is_file():
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("train_last_day") == int(train_last_day) and meta.get("injected_events_dir") == rules_cfg.get("injected_events_dir"):
+        if meta.get("train_last_day") == int(train_last_day):
             logger.info("[baselines] dùng cache thống kê log '%s'.", cache_path)
             return pl.read_parquet(cache_path), meta["lockout"]
     stats, lockout = compute_event_rule_stats(
-        days, rules_cfg.get("interim_dir", "data/interim"), train_last_day, rules_cfg.get("injected_events_dir")
+        days, rules_cfg.get("interim_dir", "data/interim"), train_last_day
     )
     if cache_path:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         stats.write_parquet(cache_path)
         meta_path.write_text(json.dumps({
             "train_last_day": int(train_last_day),
-            "injected_events_dir": rules_cfg.get("injected_events_dir"),
             "lockout": lockout,
         }, ensure_ascii=False, indent=2), encoding="utf-8")
     return stats, lockout
@@ -106,7 +105,6 @@ def run_baselines(
     params_path: Path | str = "configs/model_params.yaml",
     data_path: Path | str = "data/processed/feature_matrix_processed.parquet",
     labels_path: Optional[Path | str] = None,
-    injected_events_dir: Optional[Path | str] = None,
     output_dir: Optional[Path | str] = None,
     use_segments: Optional[bool] = None,
     eval_days: Optional[Sequence[int]] = None,
@@ -122,8 +120,6 @@ def run_baselines(
     cfg = load_baselines_config(baselines_config_path)
     common = cfg.get("common", {}) or {}
     rules_cfg = dict(cfg.get("rules", {}) or {})
-    if injected_events_dir is not None:
-        rules_cfg["injected_events_dir"] = str(injected_events_dir)
     eval_cfg = sys_cfg.get("evaluation", {}) or {}
     budget_ratio = float(common.get("budget_ratio", 0.01))
     out_dir = Path(output_dir or common.get("output_dir", "experiments/results/baselines"))
@@ -131,7 +127,7 @@ def run_baselines(
 
     features = list(FeatureSchema().core_features)
     df = load_feature_matrix(data_path)
-    # ``split_day`` tường minh (vd. 35 cho khối dev nằm trong train) thắng evaluation.split_day của system config.
+    # ``split_day`` tường minh thắng evaluation.split_day của system config.
     split_override = split_day is not None and int(split_day) != eval_cfg.get("split_day")
     if split_day is None:
         split_day = eval_cfg.get("split_day")
@@ -139,9 +135,8 @@ def run_baselines(
         split_day = resolve_split_day(df, test_split_ratio=float(eval_cfg.get("test_split_ratio", 0.30)))
     days = sorted(int(d) for d in df["day"].unique().to_list())
 
-    # Log đã tiêm thay đổi R2/R4/R6 của ngày test -> cache riêng trong thư mục kết quả của lần chạy.
-    # Mốc chia khác mặc định cũng dùng cache riêng (cache chung chỉ giữ MỘT train_last_day -> hai mốc sẽ ghi đè nhau).
-    if rules_cfg.get("injected_events_dir") or split_override:
+    # Mốc chia khác mặc định dùng cache riêng (cache chung chỉ giữ MỘT train_last_day -> hai mốc sẽ ghi đè nhau).
+    if split_override:
         cache_path: Optional[Path] = out_dir / "rule_event_stats.parquet"
     else:
         cache_path = Path(rules_cfg["event_stats_cache"]) if rules_cfg.get("event_stats_cache") else None

@@ -11,8 +11,6 @@ paths:
   experiment_log: "experiments/logs/experiment_log.csv"
   models_dir: "experiments/models"
   results_dir: "experiments/results"
-  # Kết quả benchmark/baselines của run tiêm (--events-dir): <đây>/<run_id>/{results,models}, không nằm trong data/
-  injection_results_dir: "experiments/injection_runs"
   figures_dir: "experiments/figures"
 
 preprocessing:
@@ -69,19 +67,16 @@ features:
 
 evaluation:
   split_strategy: "time" # train = {day <= split_day}, test = {day > split_day}
-  # split_day TƯỜNG MINH để tái lập đúng thí nghiệm đã chạy: train ngày 1-42 (721.612 dòng),
-  # test ngày 43-60 (333.671 dòng, 31,62%). Kiểm chứng lại bằng:
-  #   python scripts/diagnostics/day_split_table.py
-  split_day: 42
-  # Chỉ dùng khi split_day = null (khi đó cắt ở ranh giới ngày gần tỷ lệ này nhất;
-  # 0.30 -> split_day 43 với 29,70%).
+  # null = tự động cắt theo ranh giới ngày gần tỷ lệ test_split_ratio (0.30) nhất (chạy được trên 5, 30 hoặc 60 ngày).
+  split_day: null
   test_split_ratio: 0.30
+  default_models: ["isolation_forest"] # Mặc định chạy thử 1 mô hình: Isolation Forest
   default_contamination: 0.05
   k_metric: 20 # Top-K cho Precision@K và top-K overlap
   budget_ratio: 0.05 # ngân sách cảnh báo cho Precision@budget / Recall@budget
   seeds: [42, 7, 2024] # đa seed cho kiểm tra ổn định của mô hình có lấy mẫu con
-  # Bộ chỉ số mục 5.4 (cần nhãn): bật khi labels_path trỏ tới file nhãn (parquet/csv có DomainName,
-  # UserName, day[, label, scenario] — vd. nhãn của bất thường tiêm mục 5.2). null = chạy label-free.
+  # Bộ chỉ số cần nhãn (tùy chọn): bật khi labels_path trỏ tới file nhãn (parquet/csv có DomainName,
+  # UserName, day[, label]). null = chạy label-free.
   labels_path: null
   precision_ks: [10, 50, 100] # Precision@k
   daily_budgets: [10, 50, 100] # Recall tại ngân sách: số cảnh báo analyst xử lý được MỖI NGÀY

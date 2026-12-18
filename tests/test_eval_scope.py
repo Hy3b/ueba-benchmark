@@ -1,12 +1,8 @@
-"""Regression checks for dev/test scope, including days with no injections."""
-import json
-
+"""Regression checks for temporal train/eval day scoping."""
 import polars as pl
 import pytest
-import yaml
 
 from src.evaluation.split import restrict_eval_days, time_split
-from src.injection.layout import InjectionLayoutError, RunLayout, load_run_eval_days
 
 
 def test_scope_preserves_training_and_rejects_missing_days():
@@ -19,18 +15,3 @@ def test_scope_preserves_training_and_rejects_missing_days():
     for days in ([], [2], [6]):
         with pytest.raises(ValueError):
             restrict_eval_days(evaluation, info, days)
-
-
-def test_older_run_uses_full_config_block_not_only_injected_days(temp_artifact_dir):
-    layout = RunLayout(temp_artifact_dir)
-    pl.DataFrame({'split': ['dev'], 'day': [44]}).write_csv(layout.manifest_path)
-    cfg = {'common': {'split_day': 42}, 'blocks': {'dev': {'days': list(range(43, 52))}}}
-    path = temp_artifact_dir / 'injection.yaml'
-    path.write_text(yaml.safe_dump(cfg))
-    assert load_run_eval_days(layout, path) == list(range(43, 52))
-    # Frozen metadata takes precedence even when configuration is changed later.
-    (layout.root / 'run_config.json').write_text(json.dumps({'eval_days': [43, 44], 'split_day': 42}))
-    assert load_run_eval_days(layout, path) == [43, 44]
-    (layout.root / 'run_config.json').write_text(json.dumps({'eval_days': [43], 'split_day': 42}))
-    with pytest.raises(InjectionLayoutError, match='outside'):
-        load_run_eval_days(layout, path)

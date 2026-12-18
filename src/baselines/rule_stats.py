@@ -149,38 +149,27 @@ def compute_event_rule_stats(
     days: Iterable[int],
     interim_dir: Path | str,
     train_last_day: int,
-    injected_events_dir: Optional[Path | str] = None,
 ) -> Tuple[pl.DataFrame, Dict[str, Any]]:
     """
     Đọc log từng ngày theo thứ tự tăng dần -> ``(bảng R2/R4/R6 theo DomainName, UserName, day, thông tin L)``.
 
-    Ngày có file trong ``injected_events_dir`` (layout ``events_injected/event_462x/...``) đọc từ đó;
-    các ngày khác đọc ``interim_dir``. Ca khoá chỉ gom từ ngày <= ``train_last_day``.
+    Ca khoá chỉ gom từ ngày <= ``train_last_day``.
     """
     from src.features.extractor import load_day_events
-    from src.injection.layout import interim_day_path, overlay_days
 
     interim = Path(interim_dir)
-    injected = Path(injected_events_dir) if injected_events_dir else None
-    injected_days = set(overlay_days(injected)) if injected else set()
-    if injected_days and min(injected_days) <= int(train_last_day):
-        raise ValueError(f"injected_events_dir chứa ngày train {sorted(d for d in injected_days if d <= train_last_day)}.")
-
     history = EventHistory()
     frames: List[pl.DataFrame] = []
     episodes: List[np.ndarray] = []
     for day in sorted(int(d) for d in days):
-        source = injected if day in injected_days else interim
-        if source is injected and not all(interim_day_path(injected, eid, day).is_file() for eid in (4624, 4625)):
-            raise FileNotFoundError(f"Ngày {day} trong '{injected}' phải có đủ file 4624 và 4625.")
         t0 = time.time()
-        events = load_day_events(day, source)
+        events = load_day_events(day, interim)
         if events is None:
             continue
         frames.append(day_event_stats(events, day, history))
         if day <= int(train_last_day):
             episodes.append(lockout_episodes(events))
-        logger.info("[rule_stats] ngày %02d (%s): %s sự kiện, %.1fs", day, source, f"{events.height:,}", time.time() - t0)
+        logger.info("[rule_stats] ngày %02d (%s): %s sự kiện, %.1fs", day, interim, f"{events.height:,}", time.time() - t0)
         del events
 
     if not frames:

@@ -29,6 +29,9 @@ def test_system_config_structure():
     assert "features_data_dir" in paths
     assert "processed_data_dir" in paths
 
+    assert cfg["evaluation"]["default_models"] == ["isolation_forest"]
+    assert cfg["evaluation"]["split_day"] is None
+
 
 def test_feature_schema_contract():
     schema = FeatureSchema()
@@ -92,33 +95,3 @@ def test_feature_schema_contract():
         c = candidate_by_name(name)
         t = defs[name]["template"]
         assert (t["measure"], t["object"], t["entity"], t["window"]) == (c.measure, c.obj, c.entity, c.window)
-
-
-def test_injection_config_blocks_are_disjoint_test_only_and_seeded():
-    """configs/injection.yaml: hai khối dev/test tách ngày, chỉ ngày test (> split_day), khác seed."""
-    from src.injection.operations import TimeProfile
-
-    with open("configs/system_config.yaml", "r", encoding="utf-8") as f:
-        split_day = int(yaml.safe_load(f)["evaluation"]["split_day"])
-    with open("configs/injection.yaml", "r", encoding="utf-8") as f:
-        cfg = yaml.safe_load(f)
-
-    blocks = cfg["blocks"]
-    assert set(blocks) == {"dev", "test"}
-    dev, test = blocks["dev"], blocks["test"]
-    assert set(dev["days"]).isdisjoint(test["days"])
-    # mỗi khối chỉ tiêm SAU mốc chia của chính nó (dev nằm trong train chính: mốc 35, ghi đè ở blocks.dev.common)
-    for blk in (dev, test):
-        own_split = int((blk.get("common") or {}).get("split_day") or split_day)
-        assert min(blk["days"]) > own_split, "không được tiêm vào train của khối"
-    assert max(dev["days"]) <= split_day < min(test["days"]), "dev trong train chính, test = phần sau mốc chia"
-    assert sorted(test["days"]) == list(range(split_day + 1, 61)), "test = toàn bộ 30% thời gian (mục 5.1)"
-    assert dev["seed"] != test["seed"]
-
-    expected = {"brute_force", "password_spraying", "off_hours", "new_workstation_burst",
-                "dormant_wakeup", "logon_type_switch"}
-    for blk in (dev, test):
-        assert set(blk["scenarios"]) == expected
-        for name, sc in blk["scenarios"].items():
-            tp = TimeProfile.from_config(sc["time_profile"])
-            assert tp.n_days == 1, f"{name}: hiện chỉ tiêm 1 ngày"

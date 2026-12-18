@@ -1,5 +1,5 @@
 """
-Kiểm thử cho schema v4.0: Combinatorial Template, engine tính tự động và bộ tiêm bất thường.
+Kiểm thử cho schema v4.0: Combinatorial Template và engine tính tự động.
 """
 
 import math
@@ -7,7 +7,6 @@ import math
 import polars as pl
 import pytest
 
-from src.evaluation.injection import InjectionPlan, inject_day
 from src.features.extractor import DEFAULT_FEATURE_CFG
 from src.features.template_engine import compute_day, compute_history
 from src.features.templates import Candidate, build_catalog, candidate_by_name
@@ -117,42 +116,6 @@ def test_template_engine_is_causal():
     cut = _matrix(ROWS, max_day=2).sort(["UserName", "day"])
     names = [c.name for c in SPECS]
     assert full.select(names).equals(cut.select(names))
-
-
-# ---------------------------------------------------------------------------
-# Tiêm bất thường
-# ---------------------------------------------------------------------------
-def _plan(**victims):
-    plan = InjectionPlan(target_day=3, dormant_from=2)
-    for s, users in victims.items():
-        plan.victims[s] = pl.DataFrame({"DomainName": ["dom"] * len(users), "UserName": users})
-    return plan
-
-
-def test_injection_scenarios_change_the_event_stream():
-    ev = _events([r for r in ROWS if r[0] == 3]).filter(pl.col("EventID") == 4624)
-    plan = _plan(brute_force=["UserA"])
-    out = inject_day(ev, 3, plan)
-    added = out.filter(pl.col("EventID") == 4625)
-    assert 100 <= added.height <= 300
-    assert added["Source"].n_unique() == 1 and added["Source"][0].startswith("INJ-BF")
-    assert (added["Time"].max() - added["Time"].min()) < 20 * 60
-    assert out.schema == ev.schema
-
-    out = inject_day(ev, 3, _plan(off_hours=["UserA"]))
-    hours = ((out["Time"] % DAY) // 3600).to_list()
-    assert all(1 <= h <= 6 for h in hours)
-
-    out = inject_day(ev, 3, _plan(logon_type_switch=["UserA"]))
-    assert out["LogonType"].unique().to_list() == [5]
-
-
-def test_dormant_injection_silences_then_amplifies():
-    plan = _plan(dormant_wakeup=["UserA"])
-    day2 = _events([r for r in ROWS if r[0] == 2])
-    assert inject_day(day2, 2, plan).height == 0                    # ngủ đông: xoá hoạt động
-    day3 = _events([r for r in ROWS if r[0] == 3 and r[1] == "UserA"])
-    assert inject_day(day3, 3, plan).height == 5 * day3.height      # thức dậy: khối lượng ×5
 
 
 def test_candidate_lookup_by_name():

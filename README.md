@@ -1,69 +1,71 @@
 # UEBA Benchmark: Windows Security Event Log (4624 / 4625)
 
-Benchmark các mô hình phát hiện bất thường cho bài toán phân tích hành vi người dùng (UEBA), dùng log đăng nhập thành công (`EventID 4624`) và thất bại (`EventID 4625`) của bộ LANL, ngày 1–60.
+Khung xử lý dữ liệu và đánh giá mô hình phát hiện bất thường hành vi người dùng (UEBA) trên log đăng nhập Windows (`EventID 4624` thành công và `EventID 4625` thất bại) từ bộ dữ liệu LANL: **lấy dữ liệu LANL → chuyển interim → làm sạch → trích xuất đặc trưng → chia tập theo thời gian & chạy thử 1 mô hình mặc định (`isolation_forest`)**.
 
 ## 1. Cấu trúc thư mục
 
 ```text
 ueba-benchmark/
-├── main.py                 # Điều phối pipeline theo stage
-├── requirements.txt        # Thư viện cho pip
+├── main.py                 # Điều phối pipeline theo từng stage hoặc chạy trọn gói (--stage all)
+├── requirements.txt        # Thư viện Python cho pip
 ├── pyproject.toml          # Khai báo package src (pip install -e .)
-├── configs/                # Đường dẫn dữ liệu, schema đặc trưng, tham số mô hình, cấu hình tiêm
+├── configs/                # Đường dẫn dữ liệu, schema 41 đặc trưng, tham số mô hình, ngưỡng baseline
 ├── data/                   # Không nằm trong Git
 │   ├── raw/                # Log gốc LANL (wls_day-XX.bz2)
-│   ├── interim/            # Log 4624/4625 theo ngày (.parquet), điểm bắt đầu của pipeline
-│   ├── features/           # Ma trận đặc trưng thô (tài khoản × ngày), hồ sơ train
-│   ├── processed/          # Ma trận đã chuẩn hoá, sẵn sàng train
-│   └── injection_runs/     # Mỗi run tiêm một thư mục: log đã tiêm, nhãn, ma trận riêng
+│   ├── interim/            # Log 4624/4625 tách theo ngày (.parquet, 21 cột)
+│   ├── cleaned/            # Log đã làm sạch & khử trùng (.parquet, 11 cột)
+│   ├── features/           # Ma trận đặc trưng thô (tài khoản × ngày)
+│   └── processed/          # Ma trận đặc trưng đã chuẩn hoá, sẵn sàng đưa vào mô hình
 ├── src/
-│   ├── data/               # Log thô -> interim, kiểm tra chất lượng
-│   ├── features/           # Trích đặc trưng (Polars), đặc trưng lịch sử 7 ngày, tiền xử lý
-│   ├── injection/          # Bộ tiêm 6 kịch bản bất thường, nhãn và manifest
-│   ├── models/             # Isolation Forest, LOF, One-Class SVM trên giao diện PyOD
-│   ├── baselines/          # z-score, luật ngưỡng, đếm thất bại, ngẫu nhiên
-│   └── evaluation/         # Chia train/test theo thời gian, chỉ số đánh giá
-├── scripts/                # Script bổ trợ (hồ sơ train, chuyển đổi raw, kiểm tra interim...)
-├── experiments/            # Kết quả và mô hình đã lưu
-├── docs/                   # Tài liệu kỹ thuật
+│   ├── data/               # raw -> interim (raw_to_interim.py), kiểm tra (validate_interim.py), làm sạch (cleaner.py)
+│   ├── features/           # Trích xuất 41 đặc trưng hành vi & lịch sử 7 ngày (Polars), tiền xử lý
+│   ├── models/             # Isolation Forest (mặc định), LOF, One-Class SVM trên giao diện PyOD
+│   ├── baselines/          # z-score, luật ngưỡng, ngẫu nhiên (chỉ chạy khi gọi --stage baselines)
+│   └── evaluation/         # Chia train/test theo thời gian, chỉ số đánh giá label-free & label-aware
+├── scripts/                # Script bổ trợ (chuyển đổi raw, kiểm tra interim, chẩn đoán, biểu đồ...)
+├── experiments/            # Kết quả đánh giá, bảng điểm và mô hình đã lưu
+├── docs/                   # Tài liệu kỹ thuật và từ điển dữ liệu
 ├── reports/                # Báo cáo theo tuần
 └── tests/                  # Kiểm thử pytest
 ```
 
-## 2. Thiết lập môi trường
+## 2. Nguồn dữ liệu đầu vào
+
+Dữ liệu sử dụng là log máy chủ Windows (`wls_day-XX.bz2`) thuộc bộ **LANL Unified Host and Network Data Set**: <https://csr.lanl.gov/data/2017/>.
+
+Có **2 cách** đưa dữ liệu vào dự án trước khi chạy pipeline:
+
+1. **Bắt đầu từ log gốc LANL (`data/raw/`):**
+   Tải các file `wls_day-01.bz2`, `wls_day-02.bz2`, ... từ trang LANL đặt vào `data/raw/`. Khi chạy `main.py --stage all` (hoặc `--stage raw-to-interim`), hệ thống tự động lọc `EventID 4624` và `4625`, áp schema 21 cột và ghi ra `data/interim/`.
+2. **Bắt đầu từ gói `data/interim/` đã tách sẵn (ví dụ gói 5 ngày nhẹ để thử nghiệm):**
+   Giải nén trực tiếp vào thư mục gốc `ueba-benchmark/` sao cho có các file:
+   - `data/interim/event_4624/event_4624_day-01.parquet` ...
+   - `data/interim/event_4625/event_4625_day-01.parquet` ...
+
+Kiểm tra nhanh tính toàn vẹn của `data/interim/`:
+
+```bash
+python scripts/validate_interim.py --mode fast
+```
+
+## 3. Cài đặt môi trường
 
 ```bash
 git clone https://github.com/lamvu0607-creator/ueba-benchmark.git
 cd ueba-benchmark
 ```
 
-LOF cần thư viện `hnswlib`. Bản trên PyPI phải biên dịch C++, nên trên Windows cài `chroma-hnswlib` (bản dựng sẵn, vẫn `import hnswlib`).
+### Tạo virtualenv và cài thư viện
 
-### 2.1 Dùng môi trường đính kèm (Windows)
-
-Môi trường Python đính kèm đã có sẵn mọi thư viện, không cần cài thêm. Giải nén thành thư mục `ueba-env` nằm ngay trong thư mục repo, mở PowerShell ở thư mục repo rồi gõ:
+Windows (PowerShell):
 
 ```powershell
-$env:Path = "$PWD\ueba-env;$PWD\ueba-env\Scripts;" + $env:Path
-python -c "import sys; print(sys.executable)"
-```
-
-Lệnh thứ hai phải in ra đường dẫn tới `ueba-env\python.exe` trong thư mục repo. Sau đó gõ `python ...` như các lệnh bên dưới. Lệnh đổi `Path` chỉ có tác dụng trong cửa sổ PowerShell đang mở, nên mỗi lần mở cửa sổ mới phải gõ lại.
-
-### 2.2 Tự cài bằng venv
-
-Windows (PowerShell), nên dùng Python 3.11 hoặc 3.12:
-
-```powershell
-py -3.14 -m venv .venv
+python -m venv .venv
 .venv\Scripts\activate
 python -m pip install --upgrade pip
-pip install chroma-hnswlib        # hnswlib dựng sẵn, không cần trình biên dịch
 pip install -r requirements.txt
 pip install -e .
 ```
-
-Nếu pip vẫn đòi Microsoft Visual C++ để biên dịch `hnswlib`, xoá tạm dòng `hnswlib>=0.8.0` trong `requirements.txt` rồi cài lại.
 
 Linux/macOS:
 
@@ -74,83 +76,68 @@ pip install -r requirements.txt
 pip install -e .
 ```
 
-Kiểm tra sau khi cài:
+> **Lưu ý về `hnswlib`:** Mô hình mặc định `isolation_forest` **không cần** `hnswlib` hay trình biên dịch C++. Chỉ khi muốn chạy thêm `local_outlier_factor` (`--models local_outlier_factor`), hãy cài thêm `pip install chroma-hnswlib` (Windows) hoặc `pip install hnswlib` (Linux/macOS).
+
+Kiểm tra cài đặt bằng test:
 
 ```bash
 python -m pytest tests -q
 ```
 
-## 3. Chạy pipeline
-
-Log gốc (raw) quá lớn nên không đưa lên được. Vì vậy pipeline chạy từ `data/interim/` và bỏ qua bước chuyển raw → interim (`scripts/convert_raw_to_interim.py`). Cần có 120 file Parquet: `data/interim/event_4624/event_4624_day-01.parquet` đến `day-60`, và bộ `event_4625` tương ứng. Kiểm tra đủ file:
-
-```bash
-python scripts/validate_interim.py --mode fast
-```
-
-Pipeline chỉ tạo ma trận đặc trưng, điểm bất thường và bảng kết quả (CSV, Parquet). README này không gồm bước vẽ biểu đồ hay làm báo cáo.
-
-### 3.1 Luồng xử lý
+## 4. Luồng xử lý & lệnh chạy
 
 ```mermaid
 flowchart TD
-    A[data/interim<br/>log 4624/4625, ngày 1–60] --> B[features<br/>ma trận tài khoản × ngày]
-    B --> C[hồ sơ train<br/>chỉ đọc ngày train]
-    B --> D[baselines trên log gốc]
-    C --> E[inject<br/>tiêm 6 kịch bản vào ngày đánh giá]
-    D --> E
-    E --> F[features của run tiêm]
-    F --> G[baselines của run tiêm]
-    F --> H[benchmark của run tiêm<br/>IF, LOF, OCSVM có nhãn]
+    R["data/raw/<br/>wls_day-XX.bz2 (LANL)"] -->|"raw-to-interim<br/>(lọc 4624/4625, 21 cột)"| I["data/interim/<br/>event_4624 & event_4625"]
+    I -->|"clean<br/>(src/data/cleaner.py)"| C["data/cleaned/<br/>cleaned_day-XX.parquet (11 cột)"]
+    C -->|"features<br/>(Polars + lịch sử 7 ngày)"| F["data/features/ & data/processed/<br/>41 đặc trưng cốt lõi"]
+    F -->|"benchmark<br/>(tự chia train/test theo ngày)"| M["experiments/results/<br/>Isolation Forest + bảng đánh giá"]
 ```
 
-Bộ tiêm chỉ dùng hồ sơ của ngày train và bỏ qua các tài khoản-ngày mà baseline luật đã cảnh báo trên log gốc.
-
-### 3.2 Toàn bộ quy trình
-
-Một lệnh chạy hết pipeline từ interim, từ thư mục gốc của repo:
+### 4.1 Chạy toàn bộ pipeline bằng 1 lệnh
 
 ```bash
-python scripts/reproduce.py
+python main.py --stage all
 ```
 
-Lệnh này kiểm tra SHA-256 của 120 file interim và chạy kiểm thử. Sau đó nó tính đặc trưng, hồ sơ train và baselines, tiêm 5 run test (seed 20261061–20261065), chạy lưới 22 đặc trưng, rồi so kết quả với `experiments/grid/test_22f/grid_summary.csv`. Kết quả ghi vào `experiments/reproduce/test_22f/`. Lệnh mất nhiều giờ. Thêm `--skip-existing` để bỏ qua các bước đã có đầu ra.
+Lệnh này tự động thực hiện lần lượt:
+1. **Chuyển `raw → interim`** (nếu chưa có `data/interim/` và đang có file `.bz2` trong `data/raw/`).
+2. **Làm sạch (`clean`):** chạy `src/data/cleaner.py` cho toàn bộ các ngày hiện có trong `data/interim/`, gồm 5 bước:
+   - Giữ lại 11 cột thiết yếu (loại bỏ `Subject*`, `Process*`, `Status` có tỷ lệ khuyết >92%).
+   - Loại bỏ dòng có `UserName` rỗng / null.
+   - Chuẩn hoá `DomainName` về lowercase và điền `"Unknown"` cho `DomainName`, `LogonID`, `Source` bị khuyết.
+   - Điền khuyết `LogonTypeDescription` theo bảng ánh xạ chuẩn Microsoft từ `LogonType`.
+   - Hiệu chỉnh lệch giờ mùa hè (DST `-3600s` từ ngày 42) và loại bỏ bản ghi trùng lặp hoàn toàn.
+3. **Trích xuất đặc trưng (`features`):** đọc từ `data/cleaned/`, tổng hợp ma trận `Tài khoản × Ngày` gồm **41 đặc trưng** (`configs/feature_schema.yaml`) và chuẩn hoá ra `data/processed/feature_matrix_processed.parquet`.
+4. **Đánh giá & chạy thử 1 model (`benchmark`):** tự động chia `train` / `test` theo ranh giới ngày với tỷ lệ mặc định 70% / 30% (`evaluation.split_day: null`, `test_split_ratio: 0.30` trong `configs/system_config.yaml` — chạy được ngay trên 5 ngày, 30 ngày hay 60 ngày), huấn luyện và chấm điểm mô hình mặc định **`isolation_forest`** theo phân khúc `Machine` và `User`.
 
-Muốn chạy tay từng bước cho một run, gõ lần lượt:
+Kết quả được ghi vào:
+- `experiments/results/benchmark_summary.csv`
+- `experiments/results/anomaly_scores.parquet`
+- `experiments/results/split_info.json` và `run_manifest.json`
+- `experiments/models/` (pipeline `.joblib` đã fit)
+
+### 4.2 Chạy từng chặng riêng lẻ
 
 ```bash
-# 1. Đặc trưng của log gốc: interim -> data/features/raw/, data/processed/
-python main.py --stage features --interim-only
+# 0. (Nếu có log gốc .bz2) Chuyển raw -> interim
+python main.py --stage raw-to-interim
 
-# 2. Hồ sơ train cho bộ tiêm -> data/features/train_profiles/
-python scripts/injection_profiles_summary.py
+# 1. Làm sạch toàn bộ số ngày hiện có (hoặc giới hạn bằng --start-day / --end-day)
+python main.py --stage clean
 
-# 3. Baselines trên log gốc -> experiments/results/baselines/
-python main.py --stage baselines
+# 2. Trích xuất và chuẩn hoá đặc trưng (ưu tiên đọc từ data/cleaned/)
+python main.py --stage features
 
-# 4. Tiêm một run khối test (train ngày 1–42, tiêm và đánh giá ngày 43–60)
-python main.py --stage inject --block test --injection-seed 20261061 --run-id test_seed20261061
-
-# 5–7. Đặc trưng, baselines và benchmark có nhãn của run đó
-python main.py --stage features  --events-dir data/injection_runs/test_seed20261061/events_injected
-python main.py --stage baselines --events-dir data/injection_runs/test_seed20261061/events_injected
-python main.py --stage benchmark --events-dir data/injection_runs/test_seed20261061/events_injected
+# 3. Chạy đánh giá với mô hình mặc định (isolation_forest)
+python main.py --stage benchmark
 ```
 
-Kết quả của run nằm ở `experiments/injection_runs/test_seed20261061/` (`results/`, `models/`). Run tiêm không ghi đè ma trận hay kết quả của log gốc. Benchmark cuối lặp bước 4–7 với 5 seed, từ 20261061 đến 20261065.
-
-Khối `dev` dùng để chọn tham số trước khi chạy test: train ngày 1–35, tiêm và đánh giá ngày 36–42. Khối này cần hồ sơ và baseline riêng, tạo bằng `python scripts/injection_profiles_summary.py --train-end-day 35` và `python main.py --stage baselines --split-day 35`, rồi mới chạy `python main.py --stage inject --block dev`.
-
-`--interim-only` buộc đọc `data/interim/` kể cả khi máy còn thư mục `data/cleaned/` của giai đoạn cũ.
-
-### 3.3 Từng giai đoạn
-
-Mỗi stage chạy bằng `python main.py --stage <tên>`.
-
-- `features`: đọc log interim, tạo ma trận tài khoản × ngày với 41 đặc trưng. Ghi ma trận thô vào `data/features/raw/` và ma trận đã chuẩn hoá vào `data/processed/`.
-- `baselines`: chấm điểm bằng các phương pháp đơn giản (ngẫu nhiên, z-score, luật ngưỡng), ngưỡng tính từ train. Trên log gốc, kết quả này giúp bộ tiêm bỏ qua các tài khoản-ngày mà luật đã cảnh báo, nên phải chạy trước `inject`.
-- `benchmark`: fit 6 mô hình trên ngày 1–42, chấm ngày test và ghi bảng xếp hạng. Trên log gốc chưa có nhãn, nên chỉ đo được tỷ lệ cảnh báo và mức trùng giữa các mô hình.
-- `inject`: nhân bản sự kiện thật của tài khoản nạn nhân để tạo 6 kịch bản bất thường. Ghi log đã tiêm, manifest và nhãn vào `data/injection_runs/<run_id>/`.
-- `difficulty`: chấm độ khó cho từng mẫu tiêm. Hiện mới có khung, chưa có cách chấm nào; phần này dự kiến mở rộng về sau.
-
-Thêm `--events-dir <run>/events_injected` vào một stage thì stage đó chạy trên run tiêm thay vì log gốc, và có thêm các chỉ số cần nhãn như PR-AUC và recall.
+Các tuỳ chọn hữu ích khác:
+- Giới hạn khoảng ngày xử lý: `--start-day 1 --end-day 5`
+- Ghi đè file `interim`/`cleaned` đã có: `--overwrite`
+- Chỉ định mốc chia train/test thủ công (ví dụ trên bộ 5 ngày: train ngày 1–3, test ngày 4–5): `--split-day 3`
+- Chạy một mô hình khác hoặc nhiều mô hình: `--models one_class_svm` hoặc `--models isolation_forest one_class_svm`
+- Bỏ qua bước làm sạch và đọc thẳng `data/interim/`: thêm `--interim-only` ở stage `features`
+- Chạy thêm các baseline so sánh (z-score, luật ECDF, ngẫu nhiên): `python main.py --stage baselines`
+- Vẽ biểu đồ từ kết quả đã lưu: `python main.py --stage plots`

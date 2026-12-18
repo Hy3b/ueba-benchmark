@@ -268,10 +268,7 @@ def _presence_frames(df_events: pl.DataFrame, day: int, keys: List[str]) -> pl.D
 def load_day_events(day: int, data_dir: Path) -> Optional[pl.DataFrame]:
     """
     Đọc toàn bộ sự kiện 4624 + 4625 của một ngày (đã làm sạch cơ bản), CHƯA tổng hợp.
-
-    Tách khỏi :func:`features_from_events` để có thể **can thiệp vào luồng sự kiện** trước
-    khi tính đặc trưng — cụ thể là tiêm bất thường tổng hợp (``src/evaluation/injection.py``)
-    rồi chạy đúng cùng một đường tính như dữ liệu thật. Trả về ``None`` nếu thiếu dữ liệu.
+    Trả về ``None`` nếu thiếu dữ liệu.
     """
     # 1. Kiểm tra file cleaned trước (Chặng 1)
     cleaned_file = data_dir / f"cleaned_day-{day:02d}.parquet"
@@ -478,24 +475,12 @@ def available_days(data_dir: Path) -> List[int]:
     return sorted(list(days))
 
 
-def resolve_day_source(day: int, base_dir: Path, events_dir: Optional[Path], overlay: Iterable[int]) -> Path:
-    """Thư mục đọc log của ngày ``day``: ``events_dir`` nếu ngày đó có trong ``overlay``, ngược lại ``base_dir``."""
-    if events_dir is not None and int(day) in set(int(d) for d in overlay):
-        for eid in (4624, 4625):
-            p = Path(events_dir) / f"event_{eid}" / f"event_{eid}_day-{int(day):02d}.parquet"
-            if not p.is_file():
-                raise FileNotFoundError(f"Ngày {day} trong '{events_dir}' phải có đủ file 4624 và 4625 (thiếu '{p}').")
-        return Path(events_dir)
-    return Path(base_dir)
-
-
 def build_account_day_matrix(
     start_day: int = 1,
     end_day: Optional[int] = None,
     interim_dir: Optional[Path | str] = None,
     output_dir: Optional[Path | str] = None,
     config: Optional[Dict[str, Any]] = None,
-    events_dir: Optional[Path | str] = None,
     history_window_days: int = 7,
     prior_activity: Optional[pl.DataFrame] = None,
     prefer_interim: bool = False,
@@ -503,25 +488,13 @@ def build_account_day_matrix(
     """
     Điều phối trích xuất ma trận đặc trưng cho dải ngày [start_day, end_day].
     Ghi kết quả ra thư mục output_dir/ (data/features/raw/).
-
-    ``events_dir`` (layout ``event_462x/event_462x_day-NN.parquet`` như ``data/interim``): các ngày có
-    file trong thư mục này được đọc TỪ ĐÓ thay cho log gốc, các ngày còn lại đọc log gốc. Khi dùng
-    ``events_dir`` nguồn gốc BẮT BUỘC là interim — tầng cleaned đã trừ 3600s (DST) cho ngày >= 42 nên
-    cửa sổ ngày lệch với log đè (xem ``src/injection/layout.py``).
     """
     paths_cfg = (config or {}).get("paths", {})
     cleaned_dir = Path(paths_cfg.get("cleaned_data_dir", "data/cleaned"))
     interim_default = Path(paths_cfg.get("interim_data_dir", "data/interim"))
 
     has_cleaned = cleaned_dir.is_dir() and any(cleaned_dir.glob("cleaned_day-*.parquet"))
-    if events_dir is not None:
-        # Log đè luôn ở tầng interim -> nguồn gốc phải cùng tầng, bỏ qua kho cleaned.
-        data_source = Path(interim_dir) if interim_dir else interim_default
-        if has_cleaned:
-            logger.info("Có events_dir -> bỏ qua kho log sạch '%s', đọc interim '%s'.", cleaned_dir, data_source)
-        else:
-            logger.info(f"Nguồn dữ liệu trích xuất: Kho log interim '{data_source}'.")
-    elif has_cleaned and not prefer_interim:
+    if has_cleaned and not prefer_interim:
         # Ưu tiên kho log sạch (data/cleaned), fallback sang log interim
         data_source = cleaned_dir
         logger.info(f"Nguồn dữ liệu trích xuất: Kho log sạch '{data_source}'.")
@@ -529,17 +502,7 @@ def build_account_day_matrix(
         data_source = Path(interim_dir) if interim_dir else interim_default
         logger.info(f"Nguồn dữ liệu trích xuất: Kho log interim '{data_source}'.")
 
-    overlay: List[int] = []
-    if events_dir is not None:
-        from src.injection.layout import overlay_days
-
-        overlay = overlay_days(events_dir)
-        if not overlay:
-            raise ValueError(f"events_dir '{events_dir}' không chứa file ngày nào.")
-        logger.info("Log đè từ '%s' cho %d ngày: %s", events_dir, len(overlay), overlay)
-
-    # Ngày chỉ có trong events_dir (vd. log mới ngày 61 của demo) vẫn được trích.
-    days_avail = sorted(set(available_days(data_source)) | set(overlay))
+    days_avail = available_days(data_source)
     if not days_avail:
         logger.warning(f"Không có dữ liệu hợp lệ trong thư mục: {data_source}")
         return pl.DataFrame()
@@ -564,9 +527,7 @@ def build_account_day_matrix(
         if d not in days_avail:
             continue
         t0 = time.time()
-        events = load_day_events(
-            d, resolve_day_source(d, data_source, Path(events_dir) if events_dir else None, overlay)
-        )
+        events = load_day_events(d, data_source)
         if events is None:
             continue
         df_d, entities_d = features_from_events(

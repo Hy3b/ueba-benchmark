@@ -16,9 +16,9 @@ scipy>=1.10.0
 scikit-learn>=1.3.0
 # Giao diện detector PyOD (IForest, BaseDetector cho HNSWLOF / NystroemSGDOCSVM). Không cần torch.
 pyod>=2.0
-# Láng giềng xấp xỉ HNSW cho LOF trên toàn bộ tập train.
-# Windows/Python 3.14: PyPI không có wheel ⇒ cài bằng `conda install -c conda-forge hnswlib`.
-hnswlib>=0.8.0
+# Láng giềng xấp xỉ HNSW cho LOF (tùy chọn — chỉ cần khi chạy `local_outlier_factor`,
+# không cần cho mô hình mặc định `isolation_forest`; trên Windows cài `pip install chroma-hnswlib`).
+# hnswlib>=0.8.0
 
 # Visualization & EDA (Biểu đồ phân bố 24h, PR-Curve, Phân tích độ nhạy)
 matplotlib>=3.7.0

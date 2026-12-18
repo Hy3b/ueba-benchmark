@@ -27,8 +27,8 @@ riêng trên train của phân khúc, ngưỡng và ``*_pct`` tính trong phân 
 (``ignored``: Admin/Service/System/Other, hoặc giá trị lạ) bị loại khỏi benchmark ML và được log rõ
 số dòng / %. Mọi artifact có cột ``segment`` (``"all"`` khi không phân khúc).
 
-**Bộ chỉ số mục 5.4 (cần nhãn):** khi truyền ``labels_path`` (parquet/csv có ``DomainName``, ``UserName``,
-``day`` và tuỳ chọn ``label`` 0/1, ``scenario`` — ví dụ ``InjectionPlan.labels()`` của bất thường tiêm),
+**Bộ chỉ số cần nhãn (tùy chọn):** khi truyền ``labels_path`` (parquet/csv có ``DomainName``, ``UserName``,
+``day`` và tuỳ chọn ``label`` 0/1, ``scenario``),
 mỗi dòng của ``benchmark_summary.csv`` có thêm PR-AUC (chỉ số chính), ROC-AUC, Precision@k (10/50/100),
 Recall tại ngân sách (theo tỷ lệ và theo N cảnh báo/ngày). Tỷ lệ cảnh báo, số cảnh báo/ngày và thời gian
 fit/score luôn được ghi (không cần nhãn). Chỉ số tính TRONG từng phân khúc; phân khúc không có nhãn
@@ -935,7 +935,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model-params", type=str, default=DEFAULT_PARAMS_PATH, help="File tham số YAML")
     parser.add_argument("--results-dir", type=str, default=DEFAULT_RESULTS_DIR, help="Thư mục ghi artifact")
     parser.add_argument("--models-dir", type=str, default=DEFAULT_MODELS_DIR, help="Thư mục lưu pipeline .joblib")
-    parser.add_argument("--split-day", type=int, default=42, help="train = day <= split_day (mặc định 42)")
+    parser.add_argument("--split-day", type=int, default=None, help="train = day <= split_day (mặc định: tự chia theo --split-ratio)")
     parser.add_argument("--split-ratio", type=float, default=0.30, help="Chỉ dùng khi --split-day = -1")
     parser.add_argument("--seed", type=int, default=42, help="Seed của lần chạy chính")
     parser.add_argument("--k", type=int, default=20, help="K cho Top-K / overlap")

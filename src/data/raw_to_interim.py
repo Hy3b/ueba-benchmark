@@ -68,6 +68,12 @@ INTERIM_SCHEMA = pa.schema(
 COLUMN_NAMES = [field.name for field in INTERIM_SCHEMA]
 
 
+def extract_day_number(filepath: Path) -> Optional[int]:
+    """Trích xuất số thứ tự ngày từ tên file (ví dụ: wls_day-01.bz2 -> 1)."""
+    match = re.search(r"day[-_]?(\d+)", filepath.name, re.IGNORECASE)
+    return int(match.group(1)) if match else None
+
+
 def extract_day_tag(filepath: Path) -> str:
     """Trích xuất mã ngày chuẩn hóa từ tên file (ví dụ: wls_day-01.bz2 -> day-01)."""
     match = re.search(r"day[-_]?(\d+)", filepath.name, re.IGNORECASE)
@@ -292,8 +298,10 @@ def convert_all_raw_to_interim(
     progress_step_pct: int = 10,
     max_files: Optional[int] = None,
     workers: int = 4,
+    start_day: int = 1,
+    end_day: Optional[int] = 30,
 ) -> Dict[str, Dict[int, int]]:
-    """Duyệt toàn bộ các file .bz2 trong raw_dir và chuyển đổi sang Parquet theo chuẩn.
+    """Duyệt các file .bz2 trong raw_dir (mặc định day-01..day-30) và chuyển đổi sang Parquet theo chuẩn.
 
     Hỗ trợ xử lý đa tiến trình (multiprocessing) qua tham số workers.
     """
@@ -302,9 +310,22 @@ def convert_all_raw_to_interim(
     raw_path = Path(raw_dir)
     interim_path = Path(interim_dir)
 
-    raw_files = sorted(list(raw_path.glob("*.bz2")))
+    raw_files = sorted(
+        list(raw_path.glob("*.bz2")),
+        key=lambda p: (extract_day_number(p) if extract_day_number(p) is not None else 10**9, p.name),
+    )
+    filtered_files = []
+    for p in raw_files:
+        day_num = extract_day_number(p)
+        if day_num is not None:
+            if day_num < start_day:
+                continue
+            if end_day is not None and day_num > end_day:
+                continue
+        filtered_files.append(p)
+    raw_files = filtered_files
     if not raw_files:
-        print(f"Cảnh báo: Không tìm thấy file .bz2 nào trong '{raw_path}'.", flush=True)
+        print(f"Cảnh báo: Không tìm thấy file .bz2 nào trong '{raw_path}' (khoảng day {start_day}..{end_day}).", flush=True)
         return {}
 
     if max_files is not None:

@@ -44,6 +44,10 @@ def run_pipeline(args):
     interim_dir = Path(paths.get("interim_data_dir", "data/interim"))
     features_dir = Path(paths.get("features_data_dir", "data/features"))
     processed_dir = Path(paths.get("processed_data_dir", "data/processed"))
+    data_cfg = sys_cfg.get("data", {}) or {}
+    start_day = args.start_day if args.start_day is not None else int(data_cfg.get("start_day", 1))
+    end_day = args.end_day if args.end_day is not None else data_cfg.get("end_day", 30)
+    end_label = f"Day {int(end_day):02d}" if end_day is not None else "tất cả ngày có sẵn"
 
     logger.info("=== UEBA BENCHMARK PIPELINE ===")
     logger.info(f"Cấu hình hệ thống: {args.config}")
@@ -55,7 +59,9 @@ def run_pipeline(args):
     )
     has_raw = raw_dir.is_dir() and any(raw_dir.glob("*.bz2"))
     if args.stage == "raw-to-interim" or (args.stage == "all" and not has_interim and has_raw):
-        logger.info("--> [Stage 0: Raw -> Interim] Chuyển đổi log gốc LANL (.bz2) sang Parquet (Event 4624 & 4625)...")
+        logger.info(
+            f"--> [Stage 0: Raw -> Interim] Chuyển đổi log gốc LANL (.bz2) sang Parquet (Day {start_day:02d} -> {end_label})..."
+        )
         from src.data.raw_to_interim import convert_all_raw_to_interim
 
         convert_all_raw_to_interim(
@@ -63,6 +69,8 @@ def run_pipeline(args):
             interim_dir=interim_dir,
             target_event_ids={4624, 4625},
             overwrite=args.overwrite,
+            start_day=start_day,
+            end_day=end_day,
         )
         logger.info("--> [Stage 0: Raw -> Interim] Hoàn tất chuyển đổi log thô.")
         if args.stage == "raw-to-interim":
@@ -71,12 +79,11 @@ def run_pipeline(args):
     # Stage 1: Clean & Ingest (interim -> cleaned)
     if args.stage in ["all", "clean"]:
         cleaned_dir = Path(paths.get("cleaned_data_dir", "data/cleaned"))
-        end_label = f"Day {args.end_day:02d}" if args.end_day is not None else "tất cả ngày có sẵn"
-        logger.info(f"--> [Stage 1: Clean] Bắt đầu làm sạch Windows Event Logs (Day {args.start_day:02d} -> {end_label})...")
+        logger.info(f"--> [Stage 1: Clean] Bắt đầu làm sạch Windows Event Logs (Day {start_day:02d} -> {end_label})...")
         from src.data.cleaner import clean_dataset
         clean_dataset(
-            start_day=args.start_day,
-            end_day=args.end_day,
+            start_day=start_day,
+            end_day=end_day,
             interim_dir=interim_dir,
             output_dir=cleaned_dir,
             adjust_dst=True,
@@ -99,8 +106,8 @@ def run_pipeline(args):
         raw_feature_out = features_dir / "raw"
         processed_out = processed_dir
         df_raw = build_account_day_matrix(
-            start_day=args.start_day,
-            end_day=args.end_day,
+            start_day=start_day,
+            end_day=end_day,
             interim_dir=interim_dir,
             output_dir=raw_feature_out,
             config=sys_cfg,
@@ -283,14 +290,14 @@ def main():
     parser.add_argument(
         "--start-day",
         type=int,
-        default=1,
-        help="Starting day for cleaning/feature extraction (default: 1)",
+        default=None,
+        help="Starting day for raw-to-interim/cleaning/feature extraction (default: data.start_day in system_config.yaml, i.e. 1)",
     )
     parser.add_argument(
         "--end-day",
         type=int,
         default=None,
-        help="Ending day for cleaning/feature extraction (default: last available day)",
+        help="Ending day for raw-to-interim/cleaning/feature extraction (default: data.end_day in system_config.yaml, i.e. 30)",
     )
     parser.add_argument(
         "--overwrite",

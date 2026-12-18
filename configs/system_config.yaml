@@ -2,6 +2,10 @@ system:
   random_seed: 42
   log_level: "INFO"
 
+data:
+  start_day: 1
+  end_day: 30 # Giới hạn phạm vi dữ liệu LANL: tối đa 30 ngày (day-01 -> day-30)
+
 paths:
   raw_data_dir: "data/raw"
   interim_data_dir: "data/interim"
@@ -67,7 +71,7 @@ features:
 
 evaluation:
   split_strategy: "time" # train = {day <= split_day}, test = {day > split_day}
-  # null = tự động cắt theo ranh giới ngày gần tỷ lệ test_split_ratio (0.30) nhất (chạy được trên 5, 30 hoặc 60 ngày).
+  # null = tự động cắt theo ranh giới ngày gần test_split_ratio (0.30) nhất (trên bộ chuẩn 30 ngày: train ngày 1–21, test ngày 22–30; vẫn tự thích ứng khi chạy ít ngày hơn như 5 ngày).
   split_day: null
   test_split_ratio: 0.30
   default_models: ["isolation_forest"] # Mặc định chạy thử 1 mô hình: Isolation Forest

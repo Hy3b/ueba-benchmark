@@ -225,31 +225,34 @@ def discover_interim_days(interim_dir: Path | str) -> List[int]:
 
 
 def clean_dataset(
-    start_day: int,
-    end_day: Optional[int],
-    interim_dir: Path | str,
-    output_dir: Path | str,
+    start_day: int = 1,
+    end_day: Optional[int] = 30,
+    interim_dir: Path | str = "data/interim",
+    output_dir: Path | str = "data/cleaned",
     adjust_dst: bool = True,
     overwrite: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Làm sạch toàn bộ chuỗi ngày từ start_day đến end_day (mặc định tự động lấy đến ngày cuối cùng trong interim).
+    Làm sạch chuỗi ngày từ start_day đến end_day (mặc định giới hạn tối đa day-30).
     """
     available_days = discover_interim_days(interim_dir)
-    if end_day is None:
-        if not available_days:
+    if available_days:
+        effective_end = max(available_days) if end_day is None else min(max(available_days), int(end_day))
+        target_days = [d for d in available_days if start_day <= d <= effective_end]
+    else:
+        if end_day is None:
             logger.warning("Không tìm thấy dữ liệu interim trong '%s' để làm sạch.", interim_dir)
             return []
-        end_day = max(available_days)
+        effective_end = int(end_day)
+        target_days = list(range(start_day, effective_end + 1))
 
-    logger.info(f"=== BẮT ĐẦU CHẶNG 1: LÀM SẠCH DỮ LIỆU (DAY {start_day:02d} -> DAY {end_day:02d}) ===")
+    logger.info(f"=== BẮT ĐẦU CHẶNG 1: LÀM SẠCH DỮ LIỆU (DAY {start_day:02d} -> DAY {effective_end:02d}) ===")
     results = []
     total_raw = 0
     total_cleaned = 0
     total_dup = 0
     t_start = time.time()
 
-    target_days = [d for d in available_days if start_day <= d <= end_day] if available_days else list(range(start_day, end_day + 1))
     for d in target_days:
         res = clean_single_day(
             day=d,
@@ -278,7 +281,7 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(asctime)s - [%(levelname)s] - %(message)s")
     parser = argparse.ArgumentParser(description="Chương trình làm sạch Windows Event Logs theo chuẩn PDF")
     parser.add_argument("--start-day", type=int, default=1, help="Ngày bắt đầu (mặc định: 1)")
-    parser.add_argument("--end-day", type=int, default=None, help="Ngày kết thúc (mặc định: tự lấy ngày cuối trong interim)")
+    parser.add_argument("--end-day", type=int, default=30, help="Ngày kết thúc (mặc định: 30)")
     parser.add_argument("--interim-dir", type=str, default="data/interim", help="Thư mục log interim")
     parser.add_argument("--output-dir", type=str, default="data/cleaned", help="Thư mục xuất log sạch")
     parser.add_argument("--no-dst", action="store_true", help="Tắt hiệu chỉnh DST")

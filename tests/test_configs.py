@@ -19,9 +19,13 @@ def test_system_config_structure():
         cfg = yaml.safe_load(f)
 
     assert "system" in cfg
+    assert "data" in cfg
     assert "paths" in cfg
     assert "features" in cfg
     assert "evaluation" in cfg
+
+    assert cfg["data"]["start_day"] == 1
+    assert cfg["data"]["end_day"] == 30
 
     paths = cfg["paths"]
     assert "raw_data_dir" in paths

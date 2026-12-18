@@ -68,6 +68,18 @@ def main():
         default=4,
         help="Số tiến trình CPU xử lý song song (mặc định: 4)",
     )
+    parser.add_argument(
+        "--start-day",
+        type=int,
+        default=1,
+        help="Ngày bắt đầu chuyển đổi (mặc định: 1)",
+    )
+    parser.add_argument(
+        "--end-day",
+        type=int,
+        default=30,
+        help="Ngày kết thúc chuyển đổi (mặc định: 30)",
+    )
 
     args = parser.parse_args()
 
@@ -80,6 +92,8 @@ def main():
         progress_step_pct=args.step_pct,
         max_files=args.max_files,
         workers=args.workers,
+        start_day=args.start_day,
+        end_day=args.end_day,
     )
 
 

@@ -508,7 +508,8 @@ def build_account_day_matrix(
         return pl.DataFrame()
 
     if end_day is None:
-        end_day = days_avail[-1]
+        cfg_end_day = (config or {}).get("data", {}).get("end_day")
+        end_day = min(days_avail[-1], int(cfg_end_day)) if cfg_end_day is not None else days_avail[-1]
 
     out_path = Path(output_dir) if output_dir else Path("data/features/raw")
     out_path.mkdir(parents=True, exist_ok=True)

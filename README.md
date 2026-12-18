@@ -1,6 +1,6 @@
 # UEBA Benchmark: Windows Security Event Log (4624 / 4625)
 
-Khung xử lý dữ liệu và đánh giá mô hình phát hiện bất thường hành vi người dùng (UEBA) trên log đăng nhập Windows (`EventID 4624` thành công và `EventID 4625` thất bại) từ bộ dữ liệu LANL: **lấy dữ liệu LANL → chuyển interim → làm sạch → trích xuất đặc trưng → chia tập theo thời gian & chạy thử 1 mô hình mặc định (`isolation_forest`)**.
+Khung xử lý dữ liệu và đánh giá mô hình phát hiện bất thường hành vi người dùng (UEBA) trên **30 ngày (`day-01` → `day-30`)** log đăng nhập Windows (`EventID 4624` thành công và `EventID 4625` thất bại) từ bộ dữ liệu LANL: **lấy dữ liệu LANL → chuyển interim → làm sạch → trích xuất đặc trưng → chia tập theo thời gian & chạy thử 1 mô hình mặc định (`isolation_forest`)**.
 
 ## 1. Cấu trúc thư mục
 
@@ -9,10 +9,10 @@ ueba-benchmark/
 ├── main.py                 # Điều phối pipeline theo từng stage hoặc chạy trọn gói (--stage all)
 ├── requirements.txt        # Thư viện Python cho pip
 ├── pyproject.toml          # Khai báo package src (pip install -e .)
-├── configs/                # Đường dẫn dữ liệu, schema 41 đặc trưng, tham số mô hình, ngưỡng baseline
+├── configs/                # Cấu hình phạm vi 30 ngày, schema 41 đặc trưng, tham số mô hình, ngưỡng baseline
 ├── data/                   # Không nằm trong Git
-│   ├── raw/                # Log gốc LANL (wls_day-XX.bz2)
-│   ├── interim/            # Log 4624/4625 tách theo ngày (.parquet, 21 cột)
+│   ├── raw/                # Log gốc LANL (wls_day-01.bz2 -> wls_day-30.bz2)
+│   ├── interim/            # Log 4624/4625 tách theo ngày (.parquet, 21 cột, tối đa 30 ngày)
 │   ├── cleaned/            # Log đã làm sạch & khử trùng (.parquet, 11 cột)
 │   ├── features/           # Ma trận đặc trưng thô (tài khoản × ngày)
 │   └── processed/          # Ma trận đặc trưng đã chuẩn hoá, sẵn sàng đưa vào mô hình
@@ -29,18 +29,19 @@ ueba-benchmark/
 └── tests/                  # Kiểm thử pytest
 ```
 
-## 2. Nguồn dữ liệu đầu vào
+## 2. Nguồn dữ liệu đầu vào (30 ngày)
 
-Dữ liệu sử dụng là log máy chủ Windows (`wls_day-XX.bz2`) thuộc bộ **LANL Unified Host and Network Data Set**: <https://csr.lanl.gov/data/2017/>.
+Dữ liệu sử dụng là log máy chủ Windows (`wls_day-01.bz2` đến `wls_day-30.bz2`) thuộc bộ **LANL Unified Host and Network Data Set**: <https://csr.lanl.gov/data/2017/>.
 
 Có **2 cách** đưa dữ liệu vào dự án trước khi chạy pipeline:
 
 1. **Bắt đầu từ log gốc LANL (`data/raw/`):**
-   Tải các file `wls_day-01.bz2`, `wls_day-02.bz2`, ... từ trang LANL đặt vào `data/raw/`. Khi chạy `main.py --stage all` (hoặc `--stage raw-to-interim`), hệ thống tự động lọc `EventID 4624` và `4625`, áp schema 21 cột và ghi ra `data/interim/`.
-2. **Bắt đầu từ gói `data/interim/` đã tách sẵn (ví dụ gói 5 ngày nhẹ để thử nghiệm):**
-   Giải nén trực tiếp vào thư mục gốc `ueba-benchmark/` sao cho có các file:
-   - `data/interim/event_4624/event_4624_day-01.parquet` ...
-   - `data/interim/event_4625/event_4625_day-01.parquet` ...
+   Tải tối đa 30 ngày `wls_day-01.bz2` → `wls_day-30.bz2` từ trang LANL đặt vào `data/raw/`. Khi chạy `main.py --stage all` (hoặc `--stage raw-to-interim`), hệ thống tự động lọc `EventID 4624` và `4625` trong phạm vi ngày 1–30, áp schema 21 cột và ghi ra `data/interim/`.
+2. **Bắt đầu từ gói `data/interim/` đã tách sẵn:**
+   Giải nén trực tiếp vào thư mục gốc `ueba-benchmark/` sao cho có tối đa 60 file Parquet cho 30 ngày:
+   - `data/interim/event_4624/event_4624_day-01.parquet` → `day-30.parquet`
+   - `data/interim/event_4625/event_4625_day-01.parquet` → `day-30.parquet`
+   *(Cũng hỗ trợ chạy thử trên tập con nhỏ hơn như 5 ngày `day-01` → `day-05`.)*
 
 Kiểm tra nhanh tính toàn vẹn của `data/interim/`:
 
@@ -88,10 +89,10 @@ python -m pytest tests -q
 
 ```mermaid
 flowchart TD
-    R["data/raw/<br/>wls_day-XX.bz2 (LANL)"] -->|"raw-to-interim<br/>(lọc 4624/4625, 21 cột)"| I["data/interim/<br/>event_4624 & event_4625"]
-    I -->|"clean<br/>(src/data/cleaner.py)"| C["data/cleaned/<br/>cleaned_day-XX.parquet (11 cột)"]
+    R["data/raw/<br/>wls_day-01..30.bz2 (LANL)"] -->|"raw-to-interim<br/>(lọc 4624/4625, 21 cột)"| I["data/interim/<br/>event_4624 & event_4625 (day-01..30)"]
+    I -->|"clean<br/>(src/data/cleaner.py)"| C["data/cleaned/<br/>cleaned_day-01..30.parquet (11 cột)"]
     C -->|"features<br/>(Polars + lịch sử 7 ngày)"| F["data/features/ & data/processed/<br/>41 đặc trưng cốt lõi"]
-    F -->|"benchmark<br/>(tự chia train/test theo ngày)"| M["experiments/results/<br/>Isolation Forest + bảng đánh giá"]
+    F -->|"benchmark<br/>(train 1–21 / test 22–30)"| M["experiments/results/<br/>Isolation Forest + bảng đánh giá"]
 ```
 
 ### 4.1 Chạy toàn bộ pipeline bằng 1 lệnh
@@ -100,16 +101,16 @@ flowchart TD
 python main.py --stage all
 ```
 
-Lệnh này tự động thực hiện lần lượt:
-1. **Chuyển `raw → interim`** (nếu chưa có `data/interim/` và đang có file `.bz2` trong `data/raw/`).
-2. **Làm sạch (`clean`):** chạy `src/data/cleaner.py` cho toàn bộ các ngày hiện có trong `data/interim/`, gồm 5 bước:
+`configs/system_config.yaml` thiết lập mặc định phạm vi `data.start_day: 1`, `data.end_day: 30` (tự giới hạn tối đa ở 30 ngày kể cả khi trong thư mục có nhiều hơn 30 file). Lệnh trên tự động thực hiện lần lượt:
+1. **Chuyển `raw → interim`** cho ngày 1–30 (nếu chưa có `data/interim/` và đang có file `.bz2` trong `data/raw/`).
+2. **Làm sạch (`clean`):** chạy `src/data/cleaner.py` trong phạm vi ngày 1–30, gồm 5 bước:
    - Giữ lại 11 cột thiết yếu (loại bỏ `Subject*`, `Process*`, `Status` có tỷ lệ khuyết >92%).
    - Loại bỏ dòng có `UserName` rỗng / null.
    - Chuẩn hoá `DomainName` về lowercase và điền `"Unknown"` cho `DomainName`, `LogonID`, `Source` bị khuyết.
    - Điền khuyết `LogonTypeDescription` theo bảng ánh xạ chuẩn Microsoft từ `LogonType`.
-   - Hiệu chỉnh lệch giờ mùa hè (DST `-3600s` từ ngày 42) và loại bỏ bản ghi trùng lặp hoàn toàn.
+   - Loại bỏ bản ghi trùng lặp hoàn toàn (lưu ý: bước hiệu chỉnh DST `-3600s` chỉ áp dụng từ ngày 42 trở đi nên trong phạm vi 30 ngày không kích hoạt).
 3. **Trích xuất đặc trưng (`features`):** đọc từ `data/cleaned/`, tổng hợp ma trận `Tài khoản × Ngày` gồm **41 đặc trưng** (`configs/feature_schema.yaml`) và chuẩn hoá ra `data/processed/feature_matrix_processed.parquet`.
-4. **Đánh giá & chạy thử 1 model (`benchmark`):** tự động chia `train` / `test` theo ranh giới ngày với tỷ lệ mặc định 70% / 30% (`evaluation.split_day: null`, `test_split_ratio: 0.30` trong `configs/system_config.yaml` — chạy được ngay trên 5 ngày, 30 ngày hay 60 ngày), huấn luyện và chấm điểm mô hình mặc định **`isolation_forest`** theo phân khúc `Machine` và `User`.
+4. **Đánh giá & chạy thử 1 model (`benchmark`):** tự động chia `train` / `test` theo ranh giới ngày với tỷ lệ mặc định 70% / 30% (`evaluation.split_day: null`, `test_split_ratio: 0.30` — trên bộ chuẩn 30 ngày tương ứng **train ngày 1–21, test ngày 22–30**; vẫn tự thích ứng nếu chạy ít ngày hơn như 5 ngày), huấn luyện và chấm điểm mô hình mặc định **`isolation_forest`** theo phân khúc `Machine` và `User`.
 
 Kết quả được ghi vào:
 - `experiments/results/benchmark_summary.csv`
@@ -120,10 +121,10 @@ Kết quả được ghi vào:
 ### 4.2 Chạy từng chặng riêng lẻ
 
 ```bash
-# 0. (Nếu có log gốc .bz2) Chuyển raw -> interim
+# 0. (Nếu có log gốc .bz2) Chuyển raw -> interim (mặc định day 1..30)
 python main.py --stage raw-to-interim
 
-# 1. Làm sạch toàn bộ số ngày hiện có (hoặc giới hạn bằng --start-day / --end-day)
+# 1. Làm sạch dữ liệu (mặc định day 1..30, hoặc giới hạn bằng --start-day / --end-day)
 python main.py --stage clean
 
 # 2. Trích xuất và chuẩn hoá đặc trưng (ưu tiên đọc từ data/cleaned/)
@@ -134,9 +135,9 @@ python main.py --stage benchmark
 ```
 
 Các tuỳ chọn hữu ích khác:
-- Giới hạn khoảng ngày xử lý: `--start-day 1 --end-day 5`
+- Giới hạn khoảng ngày xử lý (ví dụ chạy thử 5 ngày): `--start-day 1 --end-day 5`
 - Ghi đè file `interim`/`cleaned` đã có: `--overwrite`
-- Chỉ định mốc chia train/test thủ công (ví dụ trên bộ 5 ngày: train ngày 1–3, test ngày 4–5): `--split-day 3`
+- Chỉ định mốc chia train/test thủ công (ví dụ trên bộ 30 ngày: `--split-day 21`; trên bộ 5 ngày: `--split-day 3`): `--split-day 21`
 - Chạy một mô hình khác hoặc nhiều mô hình: `--models one_class_svm` hoặc `--models isolation_forest one_class_svm`
 - Bỏ qua bước làm sạch và đọc thẳng `data/interim/`: thêm `--interim-only` ở stage `features`
 - Chạy thêm các baseline so sánh (z-score, luật ECDF, ngẫu nhiên): `python main.py --stage baselines`
